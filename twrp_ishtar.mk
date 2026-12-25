@@ -14,7 +14,7 @@
 # limitations under the License.
 #
 
-DEVICE_PATH := device/xiaomi/fuxi
+DEVICE_PATH := device/xiaomi/ishtar
 
 # Inherit from device.mk configuration
 $(call inherit-product, $(DEVICE_PATH)/device.mk)
@@ -23,7 +23,7 @@ $(call inherit-product, $(DEVICE_PATH)/device.mk)
 PRODUCT_RELEASE_NAME := ishtar
 
 ## Device identifier. This must come after all inclusions
-PRODUCT_DEVICE := fuxi
+PRODUCT_DEVICE := ishtar
 PRODUCT_NAME := twrp_ishtar
 PRODUCT_BRAND := Xiaomi
 PRODUCT_MODEL := Xiaomi 13 Ultra
