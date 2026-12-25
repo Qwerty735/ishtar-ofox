@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <!--
+        The OrangeFox fox_16.0 manifest is a complete AOSP-based manifest but it
+        does not include the Qualcomm CAF bootctrl HAL. The Xiaomi sm8550 device
+        tree imports hardware/qcom-caf/bootctrl from its soong_namespace and
+        builds bootctrl.xiaomi_sm8550.recovery and
+        android.hardware.boot@1.2-impl-qti.recovery against it.
+    -->
+    <project path="hardware/qcom-caf/bootctrl"
+             name="LineageOS/android_hardware_qcom_bootctrl"
+             remote="github"
+             revision="lineage-23.2-caf" />
+</manifest>

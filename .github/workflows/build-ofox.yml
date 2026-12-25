@@ -1,0 +1,356 @@
+name: Build OrangeFox R12.0 (A16) - ishtar
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'
+
+concurrency:
+  group: ofox-ishtar-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build OrangeFox R12.0 for ishtar
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout device tree
+        uses: actions/checkout@v7.0.1
+        with:
+          path: device-tree
+          persist-credentials: false
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v2.0.0
+        with:
+          preinstalled-runtimes: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Cleanup runner toolchains
+        uses: rokibhasansagar/slimhub_actions@c2a6e4317d3de2b623ac7395b05e9d2149e8289b
+
+      - name: Disk space check (after cleanup)
+        run: |
+          df -h /
+          free -h
+
+      - name: Install build environment
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rsync aria2
+          git clone --depth=1 https://gitlab.com/OrangeFox/misc/scripts.git "$RUNNER_TEMP/ofox-scripts"
+          sudo bash "$RUNNER_TEMP/ofox-scripts/setup/android_build_env.sh"
+          git config --global user.name "Qwerty735"
+          git config --global user.email "96885112+Qwerty735@users.noreply.github.com"
+          git config --global color.ui false
+          make --version | head -n 1
+          repo --version 2>&1 | head -n 3 || true
+          df -h /
+
+      - name: Sync OrangeFox fox_16.0 sources
+        run: |
+          set -o pipefail
+          mkdir -p fox_16.0
+          cd fox_16.0
+          repo init --depth=1 -u https://gitlab.com/OrangeFox/Manifest.git -b fox_16.0
+          mkdir -p .repo/local_manifests
+          cp ../device-tree/manifests/ishtar.xml .repo/local_manifests/ishtar.xml
+          SYNC_OK=0
+          for attempt in 1 2 3 4 5; do
+            echo "== repo sync attempt $attempt/5 ==" | tee -a ../sync.log
+            if repo sync -c -j6 --no-clone-bundle --no-tags --force-sync 2>&1 | tee -a ../sync.log; then
+              SYNC_OK=1
+              break
+            fi
+            echo "repo sync attempt $attempt failed; retrying in 30s..." | tee -a ../sync.log
+            sleep 30
+          done
+          if [ "$SYNC_OK" != "1" ]; then
+            echo "::error::repo sync failed after 5 attempts"
+            exit 1
+          fi
+          test -f hardware/qcom-caf/bootctrl/Android.bp
+          test -f bootable/recovery/orangefox.mk
+          test -f vendor/recovery/OrangeFox_A16.sh
+          df -h /
+          du -sh .repo
+
+      - name: Reclaim disk space from repo objects
+        run: |
+          TREE="$GITHUB_WORKSPACE/fox_16.0"
+          PO="$TREE/.repo/project-objects"
+          echo "== before =="
+          df -h /
+          if [ ! -d "$PO" ]; then
+            echo "::notice::$PO not found - skipping"
+            exit 0
+          fi
+          du -sh "$TREE/.repo" || true
+          REV_BEFORE=$(git -C "$TREE/bootable/recovery" rev-parse --short=8 HEAD 2>/dev/null || true)
+          KEEP_OBJ=$(cd "$TREE/bootable/recovery" 2>/dev/null && readlink -f "$(git rev-parse --git-path objects 2>/dev/null)" 2>/dev/null || true)
+          if [ -z "$REV_BEFORE" ] || [ -z "$KEEP_OBJ" ] || [ ! -d "$KEEP_OBJ" ]; then
+            echo "::warning::cannot locate bootable/recovery git objects - leaving project-objects untouched"
+          else
+            KEEP_DIR=$(dirname "$KEEP_OBJ")
+            echo "keeping $KEEP_DIR (bootable/recovery @ $REV_BEFORE)"
+            # Delete every <name>.git under project-objects except the bootable/recovery one
+            find "$PO" -type d -name '*.git' -prune -print | while read -r D; do
+              if [ "$(readlink -f "$D")" = "$KEEP_DIR" ]; then
+                continue
+              fi
+              rm -rf "$D"
+            done
+          fi
+          # Name the local branch so the recovery banner shows [fox_16.0] instead of (no branch)
+          git -C "$TREE/bootable/recovery" checkout -q -B fox_16.0 || echo "::notice::could not create fox_16.0 branch in bootable/recovery"
+          echo "bootable/recovery: branch=$(git -C "$TREE/bootable/recovery" branch --show-current 2>/dev/null || echo '?') commit=$(git -C "$TREE/bootable/recovery" rev-parse --short=8 HEAD 2>/dev/null || echo unknown)"
+          echo "== after =="
+          df -h /
+
+      - name: Install device tree
+        run: |
+          mkdir -p fox_16.0/device/xiaomi/fuxi
+          rsync -a --delete --exclude '.git' --exclude '.github' device-tree/ fox_16.0/device/xiaomi/fuxi/
+          test -f fox_16.0/device/xiaomi/fuxi/twrp_ishtar.mk
+          test -f fox_16.0/device/xiaomi/fuxi/manifests/ishtar.xml
+          grep -n 'OF_MAINTAINER' fox_16.0/device/xiaomi/fuxi/vendorsetup.sh
+          ls -la fox_16.0/device/xiaomi/fuxi | head -n 30
+
+      - name: Create adaptive swap space
+        run: |
+          FREE_G=$(df --output=avail -BG / | tail -n1 | tr -dc '0-9')
+          SWAP_G=$(( FREE_G - 30 ))
+          if [ "$SWAP_G" -gt 40 ]; then SWAP_G=40; fi
+          echo "Free disk: ${FREE_G} GB -> swapfile: ${SWAP_G} GB"
+          if [ "$SWAP_G" -lt 4 ]; then
+            echo "::warning::only ${FREE_G} GB free - skipping extra swapfile"
+            exit 0
+          fi
+          sudo swapoff -a || true
+          sudo rm -f /swapfile
+          sudo fallocate -l "${SWAP_G}G" /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=$((SWAP_G * 1024)) status=progress
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          swapon --show
+          free -h
+
+      - name: Enable zram / zswap
+        run: |
+          if sudo modprobe zram 2>/dev/null; then
+            if sudo -E apt-get install -yq zram-tools; then
+              printf 'ALGO=lz4\nPERCENT=100\nPRIORITY=100\n' | sudo tee /etc/default/zramswap >/dev/null
+              sudo systemctl restart zramswap.service || echo "::notice::zramswap.service failed to start - continuing with swapfile only"
+            else
+              echo "::notice::zram-tools could not be installed - continuing with swapfile only"
+            fi
+          else
+            echo "::notice::zram module unavailable on kernel $(uname -r) - trying zswap"
+            Z=/sys/module/zswap/parameters
+            if [ -e "$Z/enabled" ]; then
+              for C in lz4 zstd lzo; do echo "$C" | sudo tee "$Z/compressor" >/dev/null 2>&1 && break; done
+              echo 40 | sudo tee "$Z/max_pool_percent" >/dev/null || true
+              echo Y | sudo tee "$Z/enabled" >/dev/null || true
+              echo "zswap: enabled=$(cat "$Z/enabled" 2>/dev/null) compressor=$(cat "$Z/compressor" 2>/dev/null)"
+            fi
+          fi
+          sudo sysctl -w vm.min_free_kbytes=262144 vm.swappiness=100 || true
+          swapon --show
+          free -h
+
+      - name: Disk check before build
+        run: |
+          df -h /
+          du -sh fox_16.0/* 2>/dev/null | sort -rh | head -n 20 || true
+
+      - name: Build OrangeFox recovery
+        timeout-minutes: 180
+        env:
+          FOX_BUILD_DEVICE: ishtar
+          FOX_BUILD_TYPE: Unofficial
+        run: |
+          cd "$GITHUB_WORKSPACE/fox_16.0"
+          set +e
+          source build/envsetup.sh
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export GOMEMLIMIT=12GiB
+          export LC_ALL=C
+          export FOX_BUILD_DEVICE=ishtar
+          export FOX_BUILD_TYPE=Unofficial
+
+          echo "== lunch twrp_ishtar-bp2a-eng =="
+          if ! lunch twrp_ishtar-bp2a-eng; then
+            echo "::error::lunch twrp_ishtar-bp2a-eng failed"
+            exit 1
+          fi
+          echo "TARGET_PRODUCT=$TARGET_PRODUCT OUT=$OUT ANDROID_PRODUCT_OUT=$ANDROID_PRODUCT_OUT"
+
+          # Protect the GitHub Actions runner from the OOM killer: if memory
+          # runs out, the build process should die (with a readable error),
+          # not the runner.
+          for P in $(pgrep -f 'Runner.Listener|Runner.Worker' || true); do
+            echo -1000 | sudo tee "/proc/$P/oom_score_adj" >/dev/null 2>&1 || true
+          done
+
+          CG=/sys/fs/cgroup/ofox-build
+          MON_LOG="$GITHUB_WORKSPACE/resource-monitor.log"
+          ( while sleep 60; do
+              BIG=$(ps -eo rss=,comm= --sort=-rss | awk 'NR==1{printf "%s %d MB", $2, $1/1024}')
+              CGM=""
+              if [ -r "$CG/memory.current" ]; then
+                CGM=" | cgroup $(( $(cat "$CG/memory.current") / 1048576 )) MB"
+              fi
+              echo "[monitor $(date -u +%H:%M:%S)] $(free -m | awk '/^Mem:/{printf "RAM %d/%d MB", $3, $2} /^Swap:/{printf " | swap %d/%d MB", $3, $2}')${CGM} | top: ${BIG} | disk free $(df -h / | awk 'NR==2{print $4}')" | tee -a "$MON_LOG"
+            done ) &
+          MON_PID=$!
+
+          TOTAL_MB=$(free -m | awk '/^Mem:/{print $2}')
+          MAX_MB=$(( TOTAL_MB - 1024 ))
+          SHELL_PID=$$
+          RUNNER_CG=$(awk -F'::' 'NR==1{print $2}' /proc/$SHELL_PID/cgroup 2>/dev/null)
+          echo "runner cgroup: ${RUNNER_CG:-unknown}"
+          CG_ERR=""
+          if ! grep -qw memory /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null; then
+            CG_ERR="memory controller is not enabled in /sys/fs/cgroup/cgroup.subtree_control ($(cat /sys/fs/cgroup/cgroup.subtree_control 2>&1))"
+          elif ! sudo mkdir -p "$CG"; then
+            CG_ERR="mkdir $CG failed"
+          elif ! echo "${MAX_MB}M" | sudo tee "$CG/memory.max" >/dev/null; then
+            CG_ERR="writing memory.max failed"
+          elif ! echo "$SHELL_PID" | sudo tee "$CG/cgroup.procs" >/dev/null; then
+            CG_ERR="moving PID $SHELL_PID into $CG failed"
+          fi
+          if [ -z "$CG_ERR" ]; then
+            echo "Build runs in cgroup $CG (memory.max ${MAX_MB}M, swap unconstrained): $(cat /proc/$SHELL_PID/cgroup)"
+            # Reserve memory for the runner so its heartbeat keeps working.
+            D=/sys/fs/cgroup
+            for PART in $(echo "${RUNNER_CG#/}" | tr '/' ' '); do
+              D="$D/$PART"
+              [ -e "$D/memory.min" ] || continue
+              echo 1G | sudo tee "$D/memory.min" >/dev/null 2>&1 || echo "::notice::memory.min failed at $D"
+            done
+            echo "runner protection: $D memory.min=$(cat "$D/memory.min" 2>/dev/null)"
+          else
+            echo "::warning::cgroup memory setup unavailable: $CG_ERR - building without memory cgroup"
+            CG=""
+          fi
+
+          mka adbd recoveryimage -j$(nproc --all) 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          RC=${PIPESTATUS[0]}
+          kill "$MON_PID" 2>/dev/null || true
+          if [ -n "$CG" ] && [ -r "$CG/memory.events" ]; then
+            echo "== cgroup memory.events =="
+            cat "$CG/memory.events"
+            if [ "$RC" -ne 0 ] && grep -qE '^oom_kill [1-9]' "$CG/memory.events"; then
+              echo "::error::build was killed by the OOM killer (RAM + swap exhausted) - see resource-monitor.log"
+            fi
+          fi
+          exit "$RC"
+
+      - name: Collect artifacts
+        if: always()
+        run: |
+          mkdir -p artifacts
+          OUT=fox_16.0/out
+          echo "== OrangeFox outputs =="
+          find "$OUT" -type f -size +1M \( -name 'OrangeFox-*.img' -o -name 'OrangeFox-*.zip' \) -printf '%10s %p\n' 2>/dev/null | sort -k2 || true
+          for f in "$OUT"/target/product/fuxi/OrangeFox-*.img "$OUT"/target/product/fuxi/OrangeFox-*.zip; do
+            [ -f "$f" ] && cp -v "$f" artifacts/ || true
+          done
+          if ! ls artifacts/OrangeFox-*.img >/dev/null 2>&1 || ! ls artifacts/OrangeFox-*.zip >/dev/null 2>&1; then
+            echo "== falling back to recursive search for OrangeFox outputs =="
+            find "$OUT" -type f -size +1M \( -name 'OrangeFox-*.img' -o -name 'OrangeFox-*.zip' \) -exec cp -v {} artifacts/ \; 2>/dev/null || true
+          fi
+          ls -lah artifacts/
+          cd artifacts
+          rm -f SHA256SUMS.txt
+          sha256sum OrangeFox-* > SHA256SUMS.txt 2>/dev/null || true
+          cat SHA256SUMS.txt || true
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ofox-ishtar-${{ github.run_id }}
+          path: artifacts/*
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: logs-${{ github.run_id }}
+          path: |
+            build.log
+            sync.log
+            resource-monitor.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Verify artifacts
+        id: verify
+        run: |
+          IMG=$(ls artifacts/OrangeFox-*.img 2>/dev/null | head -n1)
+          ZIP=$(ls artifacts/OrangeFox-*.zip 2>/dev/null | head -n1)
+          if [ -z "$IMG" ] || [ -z "$ZIP" ]; then
+            echo "::error::expected OrangeFox .img and .zip were not produced"
+            exit 1
+          fi
+          echo "img=$(basename "$IMG")" >> "$GITHUB_OUTPUT"
+          echo "zip=$(basename "$ZIP")" >> "$GITHUB_OUTPUT"
+          ls -lh "$IMG" "$ZIP"
+          cat artifacts/SHA256SUMS.txt
+
+      - name: Generate release tag
+        id: tag
+        run: echo "release_tag=OFRP-R12.0-$(date -u +'%Y%m%d-%H%M')" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v3.1.1
+        with:
+          tag_name: ${{ steps.tag.outputs.release_tag }}
+          name: "OrangeFox Recovery R12.0 (A16) - Xiaomi 13 Ultra (ishtar)"
+          body: |
+            ### OrangeFox Recovery R12.0 (Android 16) - Xiaomi 13 Ultra (`ishtar`)
+
+            Unofficial automated build from [${{ github.repository }}](https://github.com/${{ github.repository }}) at commit `${{ github.sha }}` (run #${{ github.run_number }}).
+
+            - **Device:** Xiaomi 13 Ultra (`ishtar`, sm8550 / kalama)
+            - **Maintainer:** Qwerty735
+            - **Base device tree:** `Qwerty735/android_device_xiaomi_sm8550_TWRP` (`twrp-16`) with OrangeFox `fox_16.0` adaptations
+            - **Status:** test build - needs testing on the device
+
+            **Files**
+            - `${{ steps.verify.outputs.img }}` - recovery image (kernel is not embedded; uses the kernel from your current ROM)
+            - `${{ steps.verify.outputs.zip }}` - OrangeFox installer zip
+            - `SHA256SUMS.txt` - verify with `sha256sum -c SHA256SUMS.txt`
+
+            **Install**
+            - From an existing custom recovery: flash the `.zip`.
+            - From fastboot (A/B device): `fastboot flash recovery OrangeFox-*.img` (or flash `recovery_a` / `recovery_b` explicitly for the slot you want).
+
+            **Notes**
+            - Local manifest dependency: `hardware/qcom-caf/bootctrl` (`LineageOS/android_hardware_qcom_bootctrl`, branch `lineage-23.2-caf`), see `manifests/ishtar.xml`.
+            - This is an unofficial build; please do not report issues to the OrangeFox team.
+          draft: false
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            artifacts/OrangeFox-*.img
+            artifacts/OrangeFox-*.zip
+            artifacts/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -36,6 +36,10 @@ PRODUCT_PACKAGES += \
     bootctrl.xiaomi_sm8550.recovery \
     android.hardware.boot@1.2-impl-qti.recovery
 
+# Keystore
+PRODUCT_PACKAGES += \
+    android.system.keystore2
+
 # SHIPPING API
 PRODUCT_SHIPPING_API_LEVEL := 31
 # VNDK API
@@ -53,7 +57,6 @@ PRODUCT_EXTRA_RECOVERY_KEYS += \
 
 TWRP_REQUIRED_MODULES += \
     miui_prebuilt \
-    magisk_prebuilt \
 
 ifneq ($(TW_SKKK_VER_CODE),)
 PRODUCT_PROPERTY_OVERRIDES += ro.twrp.version.skkk.code=$(TW_SKKK_VER_CODE)
