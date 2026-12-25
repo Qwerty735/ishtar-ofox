@@ -1,6 +1,6 @@
 bootstrap_go_package {
     name: "soong-libinit_fuxi_defaults",
-    pkgPath: "device/xiaomi/fuxi/init/init_fuxi",
+    pkgPath: "device/xiaomi/ishtar/init/init_fuxi",
     deps: [
         "soong",
         "soong-android",

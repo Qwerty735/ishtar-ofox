@@ -51,7 +51,7 @@ Run artifacts (image, zip, checksums and on failure logs) are also attached to e
 ├── AndroidProducts.mk                 # product makefiles for the sm8550 family
 ├── BoardConfig.mk                     # board/platform configuration
 ├── device.mk                          # common product configuration
-├── twrp_ishtar.mk                     # product definition for ishtar (PRODUCT_DEVICE := fuxi)
+├── twrp_ishtar.mk                     # product definition for ishtar (PRODUCT_DEVICE := ishtar)
 ├── vendorsetup.sh                     # OrangeFox build variables (OF_MAINTAINER=Qwerty735, ...)
 ├── init/                              # libinit_fuxi
 ├── bootctrl/                          # bootctrl.xiaomi_sm8550, android.hardware.boot@1.2-impl-qti
@@ -61,7 +61,7 @@ Run artifacts (image, zip, checksums and on failure logs) are also attached to e
 └── security/                          # MIUI release key (otacert)
 ```
 
-> **Note:** `PRODUCT_DEVICE := fuxi` in `twrp_ishtar.mk`, so the tree must be placed at `device/xiaomi/fuxi` even when building `twrp_ishtar`.
+> **Note:** `PRODUCT_DEVICE := ishtar` and `DEVICE_PATH := device/xiaomi/ishtar` in `twrp_ishtar.mk`, so the tree must be placed at `device/xiaomi/ishtar`.
 
 ## Building
 
@@ -85,8 +85,8 @@ mkdir -p .repo/local_manifests
 cp /path/to/ishtar-ofox/manifests/ishtar.xml .repo/local_manifests/ishtar.xml
 repo sync -c -j6 --no-clone-bundle --no-tags
 
-mkdir -p device/xiaomi/fuxi
-rsync -a --delete --exclude '.git' --exclude '.github' /path/to/ishtar-ofox/ device/xiaomi/fuxi/
+mkdir -p device/xiaomi/ishtar
+rsync -a --delete --exclude '.git' --exclude '.github' /path/to/ishtar-ofox/ device/xiaomi/ishtar/
 
 source build/envsetup.sh
 export ALLOW_MISSING_DEPENDENCIES=true
@@ -96,7 +96,7 @@ lunch twrp_ishtar-bp2a-eng
 mka adbd recoveryimage -j$(nproc --all)
 ```
 
-Outputs are written next to the product output (`out/target/product/fuxi/OrangeFox-R12.0_A16-Unofficial-ishtar.img` and `.zip`); depending on how `OUT_DIR` is resolved they may end up under a nested `out/target/product/fuxi/target/product/fuxi/` path.
+Outputs are written next to the product output (`out/target/product/ishtar/OrangeFox-R12.0_A16-Unofficial-ishtar.img` and `.zip`).
 
 Build environment: the OrangeFox [`setup/android_build_env.sh`](https://gitlab.com/OrangeFox/misc/scripts) script installs the required packages and GNU make 4.3 (plus `rsync` and `aria2`).
 
@@ -108,7 +108,7 @@ Build environment: the OrangeFox [`setup/android_build_env.sh`](https://gitlab.c
 2. Installs the OrangeFox build environment (`android_build_env.sh`, `rsync`, `aria2`).
 3. `repo init`/`repo sync` of `fox_16.0` with `manifests/ishtar.xml` copied into `.repo/local_manifests/` (5 retries, log saved to `sync.log`).
 4. Deletes `.repo/project-objects/*.git` except `bootable/recovery` (kept for the banner branch/commit), then names the local `bootable/recovery` branch `fox_16.0`.
-5. Copies this tree to `device/xiaomi/fuxi`.
+5. Copies this tree to `device/xiaomi/ishtar`.
 6. Creates an adaptive swapfile (free disk − 30 GB, capped at 40 GB) and enables zram/zswap where available.
 7. Runs `lunch twrp_ishtar-bp2a-eng` and `mka adbd recoveryimage`, inside a memory-limited cgroup with the runner protected from the OOM killer; a RAM/swap/disk monitor is logged to `resource-monitor.log` and the build output to `build.log`.
 8. Collects `OrangeFox-*.img`, `OrangeFox-*.zip` and `SHA256SUMS.txt`, uploads them as workflow artifacts, and on success creates a GitHub release tagged `OFRP-R12.0-YYYYMMDD-HHMM` (prerelease).

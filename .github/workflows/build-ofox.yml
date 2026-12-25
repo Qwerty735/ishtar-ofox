@@ -121,12 +121,12 @@ jobs:
 
       - name: Install device tree
         run: |
-          mkdir -p fox_16.0/device/xiaomi/fuxi
-          rsync -a --delete --exclude '.git' --exclude '.github' device-tree/ fox_16.0/device/xiaomi/fuxi/
-          test -f fox_16.0/device/xiaomi/fuxi/twrp_ishtar.mk
-          test -f fox_16.0/device/xiaomi/fuxi/manifests/ishtar.xml
-          grep -n 'OF_MAINTAINER' fox_16.0/device/xiaomi/fuxi/vendorsetup.sh
-          ls -la fox_16.0/device/xiaomi/fuxi | head -n 30
+          mkdir -p fox_16.0/device/xiaomi/ishtar
+          rsync -a --delete --exclude '.git' --exclude '.github' device-tree/ fox_16.0/device/xiaomi/ishtar/
+          test -f fox_16.0/device/xiaomi/ishtar/twrp_ishtar.mk
+          test -f fox_16.0/device/xiaomi/ishtar/manifests/ishtar.xml
+          grep -n 'OF_MAINTAINER' fox_16.0/device/xiaomi/ishtar/vendorsetup.sh
+          ls -la fox_16.0/device/xiaomi/ishtar | head -n 30
 
       - name: Create adaptive swap space
         run: |
@@ -265,7 +265,7 @@ jobs:
           OUT=fox_16.0/out
           echo "== OrangeFox outputs =="
           find "$OUT" -type f -size +1M \( -name 'OrangeFox-*.img' -o -name 'OrangeFox-*.zip' \) -printf '%10s %p\n' 2>/dev/null | sort -k2 || true
-          for f in "$OUT"/target/product/fuxi/OrangeFox-*.img "$OUT"/target/product/fuxi/OrangeFox-*.zip; do
+          for f in "$OUT"/target/product/ishtar/OrangeFox-*.img "$OUT"/target/product/ishtar/OrangeFox-*.zip; do
             [ -f "$f" ] && cp -v "$f" artifacts/ || true
           done
           if ! ls artifacts/OrangeFox-*.img >/dev/null 2>&1 || ! ls artifacts/OrangeFox-*.zip >/dev/null 2>&1; then
