@@ -42,6 +42,9 @@ PRODUCT_PACKAGES += \
 
 # SHIPPING API
 PRODUCT_SHIPPING_API_LEVEL := 31
+# Recovery is built without an embedded kernel (BOARD_EXCLUDE_KERNEL_FROM_RECOVERY_IMAGE),
+# so do not require $(PRODUCT_OUT)/kernel for the VINTF/UFFD-GC kernel version checks.
+PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 # VNDK API
 PRODUCT_TARGET_VNDK_VERSION := 33
 
