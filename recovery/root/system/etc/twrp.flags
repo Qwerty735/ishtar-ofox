@@ -18,12 +18,12 @@
 /recovery              emmc    /dev/block/bootdevice/by-name/recovery                             flags=backup=1;slotselect;flashimg=1
 /vbmeta                emmc    /dev/block/bootdevice/by-name/vbmeta                               flags=display="vbmeta";slotselect;backup=1;flashimg=1
 /vbmeta_system         emmc    /dev/block/bootdevice/by-name/vbmeta_system                        flags=display="vbmeta_system";slotselect;backup=1;flashimg=1
-/logo                  emmc    /dev/block/bootdevice/by-name/logo                                 flags=display="logo";backup=1;flashimg=1
+/splash                  emmc    /dev/block/bootdevice/by-name/splash                                 flags=display="Splash";backup=1;flashimg=1
 /misc                  emmc    /dev/block/bootdevice/by-name/misc                                 flags=display="misc";backup=1;flashimg=1
 
 # Persistent Firmware & Properties
 /persist               ext4    /dev/block/bootdevice/by-name/persist                              flags=display="Persist"
-/persist_image         emmc    /dev/block/bootdevice/by-name/persist                              flags=display="Persist";flashimg=1
+/persist_image         emmc    /dev/block/bootdevice/by-name/persist                              flags=display="Persist - Calibration";backup=1;flashimg=1
 
 # Firmware partitions
 /bluetooth             vfat    /dev/block/bootdevice/by-name/bluetooth                            flags=display="bluetooth";slotselect;fsflags="ro,shortname=lower,uid=1002,gid=3002,dmask=227,fmask=337,context=u:object_r:bt_firmware_file:s0 wait"
@@ -35,3 +35,15 @@
 
 # Removable storage
 /usb_otg               auto    /dev/block/sdg1                            /dev/block/sdg4         flags=fsflags=utf8;display="USB-OTG";storage;wipeingui;removable
+
+# Xiaomi 13 Ultra (ishtar) - independent image backups
+/modemst1 emmc /dev/block/bootdevice/by-name/modemst1 flags=display="EFS - modemst1";backup=1;flashimg=0
+/modemst2 emmc /dev/block/bootdevice/by-name/modemst2 flags=display="EFS - modemst2";backup=1;flashimg=0
+/fsg emmc /dev/block/bootdevice/by-name/fsg flags=display="EFS - fsg";backup=1;flashimg=0
+/fsc emmc /dev/block/bootdevice/by-name/fsc flags=display="EFS - fsc";backup=1;flashimg=0
+/devinfo emmc /dev/block/bootdevice/by-name/devinfo flags=display="Device info - devinfo";backup=1;flashimg=0
+/countrycode emmc /dev/block/bootdevice/by-name/countrycode flags=display="Country code";backup=1;flashimg=0
+/mbnconfig emmc /dev/block/bootdevice/by-name/mbnconfig flags=display="Modem config - mbnconfig";backup=1;flashimg=0
+/opconfig emmc /dev/block/bootdevice/by-name/opconfig flags=display="Operator config - opconfig";backup=1;flashimg=0
+/qmcs emmc /dev/block/bootdevice/by-name/qmcs flags=display="QMCS";backup=1;flashimg=0
+/uefivarstore emmc /dev/block/bootdevice/by-name/uefivarstore flags=display="UEFI - varstore";backup=1;flashimg=0
