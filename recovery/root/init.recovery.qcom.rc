@@ -30,6 +30,10 @@ on early-fs
     write /proc/sys/walt/sched_lib_mask_force 255
 
 on fs
+    # Keep the recovery F2FS configuration when ROM fstab includes unsupported MIFS.
+    exec u:r:recovery:s0 root root -- /system/bin/busybox mount -o bind /system/etc/recovery.fstab /system/etc/additional.fstab
+    exec u:r:recovery:s0 root root -- /system/bin/busybox mount -o remount,bind,ro /system/etc/recovery.fstab /system/etc/additional.fstab
+
     wait /dev/block/platform/soc/${ro.boot.bootdevice}
     symlink /dev/block/platform/soc/${ro.boot.bootdevice} /dev/block/bootdevice
     write /proc/sys/kernel/firmware_config/force_sysfs_fallback 1
@@ -48,8 +52,15 @@ on init
 
 on boot
     setprop sys.usb.config adb
+    start fox-touch-ensure
+    start fox-haptics
 
 on property:twrp.modules.loaded=true
+    # Match the working ishtar TWRP KeyMint version and patch-level configuration.
+    exec u:r:recovery:s0 root root -- /system/bin/resetprop ro.build.version.release 17
+    exec u:r:recovery:s0 root root -- /system/bin/resetprop ro.build.version.security_patch 2099-12-31
+    exec u:r:recovery:s0 root root -- /system/bin/resetprop ro.vendor.build.security_patch 2099-12-31
+
     start touch_report
     start touchsensor
     # Mount firmware
@@ -61,9 +72,23 @@ on property:twrp.modules.loaded=true
     wait /sys/class/power_supply/battery
     start vendor.qseecomd
     start health-hal-2-1
-    start vibratorfeature-hal-service
+    # Haptic feedback is disabled in this recovery build.
     umount /firmware
 
 on property:vendor.sys.listeners.registered=true
     start gatekeeper-1-0
     start vendor.keymint-qti
+
+service fox-touch-ensure /system/bin/sh /system/bin/fox-touch-ensure
+    disabled
+    oneshot
+    user root
+    group root input
+    seclabel u:r:recovery:s0
+
+service fox-haptics /system/bin/fox-haptics daemon
+    class hal
+    disabled
+    user root
+    group root input
+    seclabel u:r:recovery:s0
