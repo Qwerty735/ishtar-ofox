@@ -1,0 +1,100 @@
+#!/system/bin/sh
+set -eu
+tool=${0##*/}
+die() { echo "$tool: $*" >&2; exit 1; }
+usage() {
+    echo 'lpadd [--readonly] [--replace] SUPER.img NAME GROUP [PAYLOAD.img]'
+    echo 'lpflash TARGET.img METADATA.img'
+    echo 'lpflash /dev/block/by-name/super METADATA.img (unmapped super only)'
+    echo 'lpflash replaces the logical partition table in all slots. Use lpmake metadata-only input.'
+}
+case "${1:-}" in -h|--help|'') usage; exit 0;; esac
+options=''
+if [ "$tool" = lpadd ]; then
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --readonly|--replace) options="$options $1"; shift;;
+            *) break;;
+        esac
+    done
+    [ "$#" -ge 3 ] && [ "$#" -le 4 ] || die 'Wrong arguments. See --help.'
+else
+    [ "$#" = 2 ] || die 'Wrong arguments. See --help.'
+fi
+target=$(realpath "$1") || die 'Target must already exist'
+shift
+if [ "$tool" = lpflash ]; then
+    source=$(realpath "$1") || die 'Missing metadata image'
+    [ -f "$source" ] && [ "$source" != "$target" ] || die 'Invalid metadata image'
+    [ "$(od -An -tx1 -N4 "$source" | tr -d ' \n')" = 67446c61 ] || die 'Expected a metadata-only image from lpmake'
+else
+    source="$target"
+    if [ "$#" = 3 ]; then
+        payload=$(realpath "$3") || die 'Missing partition image'
+        [ -f "$payload" ] && [ "$payload" != "$target" ] || die 'Invalid payload'
+        set -- "$1" "$2" "$payload"
+    fi
+fi
+if [ -b "$target" ]; then
+    [ "$tool" = lpflash ] && [ "$target" = "$(realpath /dev/block/by-name/super)" ] || die 'Only the actual super device is supported'
+    holders=/sys/class/block/${target##*/}/holders
+    [ -d "$holders" ] && [ -z "$(ls "$holders")" ] || die 'Super is still mapped'
+    for slave in /sys/block/dm-*/slaves/${target##*/}; do
+        [ ! -e "$slave" ] || die 'Super is still mapped'
+    done
+    if grep -q "^$target " /proc/mounts; then die 'Super is mounted'; fi
+    [ "$(stat -c %s "$source")" -le 1048576 ] || die 'Invalid metadata image'
+    lpdump "$source" >/dev/null
+    exec /system/bin/lpflash-native /dev/block/by-name/super "$source"
+fi
+[ -f "$target" ] || die 'Expected a regular image file'
+if [ "${FOX_LP_LOCKED:-}" != "$target" ]; then
+    export FOX_LP_LOCKED="$target"
+    exec busybox flock -n "$target" "$0" $options "$target" "$@"
+fi
+tmp=$(mktemp -d "${target%/*}/.fox-lp.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+image="$tmp/super.img"
+sparse=0
+if [ "$tool" = lpadd ]; then
+    if [ "$(od -An -tx1 -N4 "$target" | tr -d ' \n')" = 3aff26ed ]; then
+        sparse=1
+        simg2img "$target" "$image"
+    else
+        cp "$target" "$image"
+    fi
+    source="$image"
+else
+    cp "$target" "$image"
+fi
+lpdump "$source" > "$tmp/table"
+name=$(awk '/^Block device table:/{found=1} found && /Partition name:/{print $3; exit}' "$tmp/table")
+case "$name" in ''|.|..|*[!A-Za-z0-9_.-]*) die 'Invalid super device name';; esac
+[ "$(grep -c 'Partition name:' "$tmp/table")" = 1 ] || die 'Expected a single super device'
+bytes=$(awk '/^Block device table:/{found=1} found && /Size:/{print $2; exit}' "$tmp/table")
+[ "$bytes" = "$(stat -c %s "$image")" ] || die "Target must be $bytes bytes"
+unshare -m /system/bin/sh -eu -c '
+    image=$1; name=$2; tool=$3; shift 3
+    busybox mount --make-rprivate /
+    busybox mount -t tmpfs tmpfs /dev/block/by-name
+    loop=$(losetup -f)
+    losetup "$loop" "$image"
+    trap "losetup -d $loop" EXIT
+    ln -s "$loop" "/dev/block/by-name/$name"
+    if [ "$tool" = lpflash ]; then
+        /system/bin/lpflash-native "$loop" "$1"
+    else
+        /system/bin/lpadd-native "$image" "$@"
+    fi
+    sync
+    losetup -d "$loop"
+    trap - EXIT
+' sh "$image" "$name" "$tool" $options "$@"
+lpdump "$image" > "$tmp/result"
+if [ "$sparse" = 1 ]; then
+    /system/bin/img2simg "$image" "$tmp/sparse.img"
+    image="$tmp/sparse.img"
+fi
+chmod "$(stat -c %a "$target")" "$image"
+mv -f "$image" "$target"
+echo "Updated $target"

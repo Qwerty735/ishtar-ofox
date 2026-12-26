@@ -1,0 +1,27 @@
+#!/system/bin/sh
+set -eu
+if [ "${1:-}" = --help ] || [ "$#" -gt 1 ]; then
+    echo 'gptbackup [output-directory]  Export all ishtar UFS GPTs, reports and SHA256 checksums.'
+    exit 0
+fi
+if [ "$#" = 0 ] && [ "$(getprop twrp.user.0.decrypt)" != 1 ]; then
+    echo 'Unlock internal storage first.' >&2
+    exit 1
+fi
+base=${1:-/sdcard/Fox/GPT}
+mkdir -p "$base"
+folder=$(mktemp -d "$base/ishtar-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+cd "$folder"
+for name in sda sdb sdc sdd sde sdf; do
+    disk=/dev/block/$name
+    [ -b "$disk" ] || exit 1
+    sgdisk --verify "$disk" > "$name.verify"
+    grep -q 'No problems found' "$name.verify" || exit 1
+    sgdisk --print "$disk" > "$name.txt"
+    sgdisk --backup="$name.gpt" "$disk" >/dev/null
+    [ -s "$name.gpt" ] || exit 1
+    echo "$name OK"
+done
+sha256sum *.gpt *.txt *.verify > SHA256SUMS
+sha256sum -c SHA256SUMS >/dev/null
+echo "GPT: $folder"

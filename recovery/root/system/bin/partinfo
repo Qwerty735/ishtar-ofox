@@ -1,0 +1,72 @@
+#!/system/bin/sh
+
+case "${1:-list}" in
+    list)
+        printf '%-24s %-15s %16s\n' NAME DEVICE SIZE_BYTES
+        for directory in /dev/block/by-name /dev/block/mapper; do
+            for entry in "$directory"/*; do
+                [ -b "$entry" ] || continue
+                device=$(readlink -f "$entry")
+                size=$(blockdev --getsize64 "$entry" 2>/dev/null) || continue
+                printf '%-24s %-15s %16s\n' "${entry##*/}" "${device##*/}" "$size"
+            done
+        done
+        ;;
+    gpt)
+        for disk in /dev/block/sd?; do
+            [ -b "$disk" ] || continue
+            printf '\n%s\n' "$disk"
+            sgdisk --print "$disk"
+        done
+        ;;
+    gptbackup)
+        exec /system/bin/gptbackup
+        ;;
+    super)
+        lpdump /dev/block/by-name/super
+        ;;
+    dm)
+        dmctl list devices
+        ;;
+    mounts)
+        mount
+        printf '\nDisk usage:\n'
+        df -h
+        ;;
+    help|-h|--help)
+        cat <<'HELP'
+Partition inspection (read only):
+  partinfo list | gpt | super | dm | mounts
+  lsblk [-f] [-b] [DEVICE...]
+  blkid DEVICE
+  blockdev --getsize64 DEVICE
+  sgdisk --print DEVICE
+  gptbackup [DIRECTORY]  (default: /sdcard/Fox/GPT)
+  gptclone BACKUP.gpt NEW.img  (4K sectors)
+  sgdisk --backup=FILE DEVICE
+  sgdisk --verify DEVICE
+  fdisk -l DEVICE
+  lpdump SUPER_IMAGE
+  dmctl list devices
+  dump.erofs -s IMAGE
+
+Image and partition maintenance (terminal):
+  lpmake --help
+  lpadd --help
+  lpflash --help
+  img2simg RAW_IMAGE NEW_SPARSE_IMAGE
+  lpunpack SUPER_IMAGE OUTPUT_DIR
+  lptools create | remove | resize | map | unmap | free
+  simg2img SPARSE_IMAGE RAW_IMAGE
+  make_f2fs / mkfs.f2fs, fsck.f2fs, resize.f2fs
+  mke2fs, e2fsck, resize2fs, tune2fs
+  mkfs.erofs IMAGE SOURCE, dump.erofs IMAGE
+  partprobe DEVICE
+Use file images for testing. Partition writes can erase data.
+HELP
+        ;;
+    *)
+        echo 'Usage: partinfo [list|gpt|gptbackup|super|dm|mounts|help]' >&2
+        exit 2
+        ;;
+esac

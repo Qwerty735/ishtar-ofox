@@ -1,0 +1,39 @@
+#!/system/bin/sh
+set -eu
+if [ "$#" != 2 ] || [ "$1" = --help ]; then
+    echo 'gptclone BACKUP.gpt NEW.img  Create a sparse 4K-sector disk image with the saved GPT.'
+    exit 0
+fi
+backup=$(realpath "$1")
+[ -f "$backup" ] || exit 1
+target=$2
+[ ! -e "$target" ] && [ ! -L "$target" ] || { echo 'Target already exists' >&2; exit 1; }
+[ "$(od -An -tx1 -j512 -N8 "$backup" | tr -d ' \n')" = 4546492050415254 ] || exit 1
+last=$(od -An -tu8 -j544 -N8 "$backup" | tr -d ' \n')
+[ "$last" -gt 0 ] && [ "$last" -lt 1073741824 ] || exit 1
+tmp=$(mktemp -d "$(dirname "$target")/.fox-gpt.XXXXXX")
+loop=''
+cleanup() {
+    if [ -n "$loop" ]; then losetup -d "$loop"; fi
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
+bytes=$(awk -v last="$last" 'BEGIN {printf "%.0f", (last + 1) * 4096}')
+truncate -s "$bytes" "$tmp/disk.img"
+device=$(losetup -f)
+losetup "$device" "$tmp/disk.img"
+loop=$device
+/system/bin/loop4k "$loop"
+sgdisk --load-backup="$backup" "$loop"
+sgdisk --verify "$loop" > "$tmp/check"
+grep -q 'No problems found' "$tmp/check"
+sgdisk --backup="$tmp/result.gpt" "$loop" >/dev/null
+# sgdisk regenerates the protective MBR's CHS fields for the loop device.
+dd if="$backup" of="$tmp/original" bs=512 skip=1 2>/dev/null
+dd if="$tmp/result.gpt" of="$tmp/clone" bs=512 skip=1 2>/dev/null
+cmp "$tmp/original" "$tmp/clone"
+losetup -d "$loop"
+loop=''
+mv -n "$tmp/disk.img" "$target"
+[ ! -e "$tmp/disk.img" ] || exit 1
+echo "GPT copy verified: $target"

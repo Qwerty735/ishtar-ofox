@@ -1,0 +1,63 @@
+#!/system/bin/sh
+# Lightweight block-device listing for the Android recovery shell.
+
+show_fs=0
+show_bytes=0
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -f|--fs) show_fs=1; shift ;;
+        -b|--bytes) show_bytes=1; shift ;;
+        -fb|-bf) show_fs=1; show_bytes=1; shift ;;
+        -h|--help) echo 'Usage: lsblk [-f|--fs] [-b|--bytes] [DEVICE...]'; exit 0 ;;
+        --) shift; break ;;
+        -*) echo "Unsupported option: $1" >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+
+if [ "$show_fs" = 1 ]; then
+    printf '%-14s %-10s %-8s %-24s %s\n' NAME SIZE TYPE PARTNAME FSTYPE
+else
+    printf '%-14s %-10s %-8s %s\n' NAME SIZE TYPE PARTNAME
+fi
+
+for path in /sys/class/block/*; do
+    [ -r "$path/size" ] || continue
+    name=${path##*/}
+    if [ "$#" -gt 0 ]; then
+        selected=0
+        for argument in "$@"; do
+            device=$(readlink -f "$argument" 2>/dev/null)
+            [ "${device##*/}" = "$name" ] || [ "$argument" = "$name" ] || continue
+            selected=1
+        done
+        [ "$selected" = 1 ] || continue
+    fi
+
+    sectors=$(cat "$path/size")
+    [ "$sectors" -gt 0 ] || continue
+    if [ "$show_bytes" = 1 ]; then
+        size=$((sectors * 512))
+    else
+        size=$(awk -v s="$sectors" 'BEGIN { b=s*512; if(b>=1073741824) printf "%.1fG", b/1073741824; else if(b>=1048576) printf "%.1fM", b/1048576; else printf "%.1fK", b/1024 }')
+    fi
+
+    kind=disk
+    label=''
+    if [ -r "$path/partition" ]; then
+        kind=part
+        label=$(sed -n 's/^PARTNAME=//p' "$path/uevent")
+    elif [ -r "$path/dm/name" ]; then
+        kind=dm
+        label=$(cat "$path/dm/name")
+    elif [ "${name#loop}" != "$name" ]; then
+        kind=loop
+    fi
+
+    if [ "$show_fs" = 1 ]; then
+        filesystem=$(blkid /dev/block/"$name" 2>/dev/null | sed -n 's/.* TYPE="\([^"]*\)".*/\1/p')
+        printf '%-14s %-10s %-8s %-24s %s\n' "$name" "$size" "$kind" "$label" "$filesystem"
+    else
+        printf '%-14s %-10s %-8s %s\n' "$name" "$size" "$kind" "$label"
+    fi
+done
