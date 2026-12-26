@@ -155,7 +155,7 @@ TWRP_INCLUDE_LOGCAT := true
 TW_INCLUDE_FASTBOOTD := true
 
 # TWRP specific build flags
-TW_THEME := portrait_xhdpi
+TW_THEME := portrait_hdpi
 ifeq ($(TW_DEVICE_VERSION),)
 TW_DEVICE_VERSION=12.0
 endif
