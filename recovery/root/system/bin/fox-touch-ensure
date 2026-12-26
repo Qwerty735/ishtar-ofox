@@ -1,0 +1,15 @@
+#!/system/bin/sh
+# The Xiaomi touch HAL must be running before OrangeFox requests a data PIN.
+for attempt in $(seq 1 20); do
+    if [ "$(getprop twrp.modules.loaded)" = true ] && [ -c /dev/xiaomi-touch ]; then
+        [ "$(getprop init.svc.touch_report)" = running ] || setprop ctl.start touch_report
+        [ "$(getprop init.svc.touchsensor)" = running ] || setprop ctl.start touchsensor
+        sleep 1
+        if [ "$(getprop init.svc.touch_report)" = running ] && [ "$(getprop init.svc.touchsensor)" = running ]; then
+            exit 0
+        fi
+    else
+        sleep 1
+    fi
+done
+exit 1
